@@ -18,6 +18,22 @@ This guide is the step-by-step part. The runbook with the readiness checklist, p
 
 Unfamiliar word? See the [glossary](../../README.md#17-glossary).
 
+**The whole flow at a glance:**
+
+```mermaid
+sequenceDiagram
+    participant Y as You with PuTTY
+    participant V as GPU VM
+    participant G as GitHub
+    Y->>V: connect with the .ppk key on port 22
+    V->>G: git clone with a deploy key or read-only token
+    G-->>V: the repository
+    Y->>V: SKIP_DATA=1 bash hyperstack/setup_vm.sh
+    Y->>V: SKIP_DATA=1 bash hyperstack/check.sh --full
+    V-->>Y: GPU, library and test results
+    Note over Y,V: Stop here until training is approved, then delete the VM in the Hyperstack console
+```
+
 ## 1. Before you push this repository (on your machine)
 ```bash
 python check_repo_safety.py                 # expect: SAFE TO COMMIT

@@ -110,6 +110,15 @@ The go/no-go rule says SENTRIX-LM replaces XGBoost as the scorer only if its PR-
 | Relative +3% (not the rule) | 0.280 x 1.03 | 0.288 (*derived*) |
 
 "Absolute" means you **add** 0.03 to the number; "relative" would mean a percentage of the old number. The idea behind a margin is that a tiny edge could be luck, and a new model brings extra cost and effort, so it must be clearly better.
+The decision, step by step:
+
+```mermaid
+flowchart TB
+    A["Score both models<br/>on the same data and protocol"] --> B{"SENTRIX-LM PR-AUC<br/>at least XGBoost + 0.03?"}
+    B -->|"yes"| C["SENTRIX-LM becomes the scorer"]
+    B -->|"no"| D["XGBoost keeps scoring<br/>SENTRIX-LM only explains"]
+```
+
 - If SENTRIX-LM reaches the bar, it becomes the scorer. If not, **XGBoost scores and the language model only explains.**
 - **Be careful:** with only 89 fraud cases, PR-AUC moves a lot from a few lucky or unlucky cases, so a gap of 0.03 can be noise. The baseline was also trained under an older protocol, so a fair comparison needs the matched XGBoost retrain (issue #19). The bar of 0.310 holds only if both models are compared on this same validation split, which is not decided yet.
 
@@ -180,6 +189,16 @@ flowchart LR
 - **Dataset identity:** before training, the data files are compared with an approved manifest (id, version, sizes, hashes, row counts). Any difference stops the run.
 - **Holdout guard:** every code path refuses to open the holdout. Only `python -m sentinel.evaluate --final --confirm-final-holdout` opens it, once per run. Thresholds and calibration never use holdout numbers.
 
+**Who may open the holdout:**
+
+```mermaid
+flowchart LR
+    T["Training"] -.->|"refused by the guard"| H[("Holdout<br/>Jan-Feb 2026")]
+    E["Evaluation on validation"] -.->|"refused"| H
+    S["Serving and dashboard"] -.->|"refused"| H
+    F["evaluate --final --confirm-final-holdout<br/>once per run"] ==> H
+```
+
 [Back to top](#top)
 
 ## 7. Choosing the training rows
@@ -214,7 +233,32 @@ The settings are **frozen**. They live in `sentinel/protocol.py` and the default
 
 **Checking while training.** Every 100 steps the model scores the whole validation set. If PR-AUC does not improve by 0.001 for 3 checks in a row, training stops early. At the end, the **best** weights (not the last ones) are restored and saved.
 
-The real run is one command: `bash hyperstack/train.sh --method qlora`. Details: [docs/model_training/FINE_TUNING_PROCESS.md](docs/model_training/FINE_TUNING_PROCESS.md).
+**LoRA and QLoRA.** The table above describes the intended GPU experiment, **QLoRA**. The code's default method is plain **LoRA** (the same add-on weights without the 4-bit compression). The course flow runs LoRA first as a preliminary stage and QLoRA second, and they are two separate experiments, not one run. Section 16 lists both commands. The QLoRA command is `bash hyperstack/train.sh --method qlora`. Details: [docs/model_training/FINE_TUNING_PROCESS.md](docs/model_training/FINE_TUNING_PROCESS.md).
+
+**QLoRA in one picture.** The big model is frozen and stored in compressed 4-bit form, so it needs little memory. Only the small add-on weights and the output head are trained:
+
+```mermaid
+flowchart LR
+    Q["Qwen2.5-0.5B<br/>frozen, stored in 4-bit"] --> L["LoRA add-on weights<br/>small, trained"]
+    L --> H["Classification head<br/>9 outputs, trained"]
+    H --> O["Fraud score<br/>reason scores not trained yet"]
+    T["Weighted training rows"] -.->|"updates"| L
+    T -.->|"updates"| H
+```
+
+**Early stopping as a loop.** This is what happens every 100 steps:
+
+```mermaid
+flowchart TB
+    A["Train 100 steps"] --> B["Score the validation set<br/>PR-AUC"]
+    B --> C{"Better than the best so far<br/>by more than 0.001?"}
+    C -->|"yes"| D["Keep a copy of these weights<br/>as the best"]
+    C -->|"no"| E["Count one miss"]
+    D --> F{"3 misses in a row<br/>or training finished?"}
+    E --> F
+    F -->|"no"| A
+    F -->|"yes"| G["Restore the best weights<br/>and save the adapter"]
+```
 
 [Back to top](#top)
 
@@ -224,6 +268,19 @@ The real run is one command: `bash hyperstack/train.sh --method qlora`. Details:
    - REVIEW: the lowest score that still catches at least **85 percent** of fraud (recall at least 0.85);
    - BLOCK: the lowest score where at least **70 percent** of blocked transactions are really fraud (precision at least 0.70), never below REVIEW.
 3. **Results saved** in `output/<run>/`: the adapter (the trained add-on weights), `sentinel_config.json`, `calibration.json`, `metrics_validation.json`, `interval_validation.json`, `train_log.json` and `train.log`. There is no `metrics_holdout.json` unless the one-time final test was run.
+
+The two thresholds cut the score range into three zones. The picture uses the **XGBoost baseline's** thresholds as an example, because SENTRIX-LM's are not fitted yet:
+
+```mermaid
+flowchart LR
+    S0["Score 0%<br/>looks genuine"] --> A["ALLOW<br/>below 5.16%"]:::zoneAllow
+    A --> R["REVIEW<br/>5.16% to 60.17%<br/>a person checks"]:::zoneReview
+    R --> B["BLOCK<br/>60.17% and above"]:::zoneBlock
+    B --> S1["Score 100%<br/>looks like fraud"]
+    classDef zoneAllow fill:#d4edda,stroke:#2e7d32,color:#000
+    classDef zoneReview fill:#fff3cd,stroke:#b58900,color:#000
+    classDef zoneBlock fill:#f8d7da,stroke:#b71c1c,color:#000
+```
 
 [Back to top](#top)
 
@@ -317,6 +374,19 @@ The meanings are read from the feature names and the scenario data in `scenarios
 [Back to top](#top)
 
 ## 12. What is in this repository
+How the folders work together:
+
+```mermaid
+flowchart LR
+    D["Dataset<br/>not in this repository"] --> S["sentinel/<br/>train, evaluate, score"]
+    D --> X["xgboost_benchmark/<br/>the baseline"]
+    H["hyperstack/<br/>GPU VM scripts"] --> S
+    T["tests/"] -.->|"checks"| S
+    S --> O["output/ run folder<br/>adapter, calibration, metrics<br/>never committed"]
+    S --> U["ui/<br/>benchmark dashboard"]
+    X --> U
+```
+
 | Folder or file | What it is |
 |---|---|
 | `sentinel/` | the fine-tuning code: data, rules, model, training, evaluation, scoring |
@@ -339,11 +409,20 @@ The order for the GPU VM:
 ```mermaid
 flowchart LR
     A["setup_vm.sh<br/>build the environment"] --> B["check.sh --full<br/>GPU, libraries, tests"]
-    B --> C["train.sh --method qlora<br/>full run, not approved"]
+    B --> L["train.sh<br/>LoRA, preliminary stage, not approved"]
+    L --> C["train.sh --method qlora<br/>separate QLoRA experiment, not approved"]
     C --> D["serve.sh<br/>API on port 8000, later"]
     B -.-> S["smoke_qlora.sh<br/>optional, not requested"]
-    C -.-> H["_tmux_run.sh<br/>helper, never run by hand"]
+    L -.-> H["_tmux_run.sh<br/>helper, never run by hand"]
+    C -.-> H
     D -.-> H
+```
+
+Inside `smoke_qlora.sh` (optional, not requested):
+
+```mermaid
+flowchart LR
+    A["0. Record versions<br/>output/smoke_env.txt"] --> B["1. Full tests<br/>QLoRA test must run"] --> C["2. Make synthetic data"] --> D["3. Train 30 steps<br/>validate every 10"] --> E["4. Evaluate and sample"] --> F["5. Verify<br/>SMOKE PASSED or FAILED"]
 ```
 
 ### hyperstack/ (GPU VM scripts)
@@ -352,7 +431,7 @@ flowchart LR
 | `setup_vm.sh` | the VM | Checks the GPU and at least 15 GB of free disk. Installs system packages (Python venv, pip, tmux, curl). Creates the `.venv` environment, installs PyTorch for CUDA (2.8.0, falling back to 2.7.1 for older drivers) and `requirements.txt`. Caches the Qwen2.5-0.5B and tiny test-model weights. Downloads the 100K dataset only when `SKIP_DATA` is not 1. Safe to run again | `SKIP_DATA=1 bash hyperstack/setup_vm.sh` | **First step.** Always use `SKIP_DATA=1` until real data is approved |
 | `check.sh` | the VM | A one-screen health check: GPU, disk, tmux, PyTorch with CUDA, library versions, cached Qwen weights, a running training job, the latest finished run's validation scores and whether the API is up. `--full` also loads Qwen on the GPU, runs a 4-bit (bitsandbytes) test and runs the whole test suite | `SKIP_DATA=1 bash hyperstack/check.sh --full` | **Second step.** The first real GPU check |
 | `smoke_qlora.sh` | the VM | The synthetic QLoRA smoke test in 6 steps: record the software versions in `output/smoke_env.txt`, run the test suite (the QLoRA test must really run), generate synthetic data, train 30 steps with validation every 10, evaluate and sample, then verify the results. Prints SMOKE PASSED or SMOKE FAILED | `bash hyperstack/smoke_qlora.sh` | Prepared. **The owner chose not to run it** |
-| `train.sh` | the VM | Starts the full training on the 100K dataset in a background tmux session called `train`, so it survives a dropped connection. Refuses to start while another run is going unless `FORCE=1`. Writes `output/last_train.log` and checks after 8 seconds that it really started | `bash hyperstack/train.sh --method qlora` (nothing else: the rest are the frozen defaults) | **Not approved** (needs the dataset download, the residency decision, the Qwen version and the pins) |
+| `train.sh` | the VM | Starts the full training on the 100K dataset in a background tmux session called `train`, so it survives a dropped connection. Refuses to start while another run is going unless `FORCE=1`. Writes `output/last_train.log` and checks after 8 seconds that it really started | `bash hyperstack/train.sh` (LoRA, the default) or `bash hyperstack/train.sh --method qlora` (nothing else: the rest are the frozen defaults). Two separate runs | **Not approved** (see section 14 for exactly what is outstanding) |
 | `_tmux_run.sh` | the VM | An internal helper that `train.sh` and `serve.sh` call inside tmux. In `train` mode it runs `sentinel.train`, logs the output and prints the exit code. In `serve` mode it keeps the scoring server running and restarts it after 5 seconds if it crashes | never run by hand | Internal |
 | `serve.sh` | the VM | Starts the scoring API on port 8000 in a tmux session called `serve`, using the newest finished run. Creates a `SENTINEL_API_KEY` in `.env` if there is none, waits until `/health` answers, then prints the test-page address and the key | `bash hyperstack/serve.sh` | **Not used now.** It opens port 8000 and writes a `.env` |
 | `remote.sh` | **your computer** | Drives the VM over SSH. Commands: `push`, `setup`, `smoke`, `train`, `logs`, `status`, `pull`, `test`, `ssh`, `all`. Needs `HS_HOST`, `HS_USER` and `HS_KEY`. `push` copies the code but never `.env`, keys or data (unless you set `PUSH_ENV=1`) | `bash hyperstack/remote.sh status` | Optional. Not needed with the Git-clone workflow. Do not use `PUSH_ENV=1` |
@@ -379,23 +458,70 @@ flowchart LR
 - **Checked on a normal computer (no GPU), offline:** the identity check, label cutoff, 20:1 sampling and weights, the loss, the length limit, early stopping and best-weight restore, calibration and thresholds, the scoring responses, and holdout protection.
 - **Not checked yet (needs a GPU):** 4-bit loading, QLoRA training, memory use at batch 16, speed, and saving and reloading the adapter. **No GPU run has happened and the model's quality has not been measured.**
 - **Not being run:** the synthetic smoke test (`hyperstack/smoke_qlora.sh`) is prepared but the owner decided to skip it.
-- **Waiting for decisions:** which exact Qwen version to use and the dependency versions to pin; where the 100K dataset may be stored (the architecture says AWS Mumbai); moving it to a GPU host; how often to validate (about nine full passes over 14,061 rows); and the adapter to the client's nine-field format.
+- **Waiting for decisions:** which exact Qwen version to use and the dependency versions to pin; how often to validate (about nine full passes over 14,061 rows); and the adapter to the client's nine-field format.
+- **Why training on the 100K dataset is not approved yet.** The data is synthetic and holds no client information, so confidentiality is not the reason. The outstanding approvals are about **hosting and governance**: the architecture documents say data and compute stay in AWS Mumbai, and nobody has yet approved copying the dataset to a Hyperstack GPU host outside that plan. Until that is decided, only the steps that need no dataset (setup and checks with `SKIP_DATA=1`) are in scope.
 
 [Back to top](#top)
 
 ## 15. Rules for this repository
 - **Never commit** passwords or keys (`.env`, `.ppk`, `.pem`), any real client or customer data (the demo data is synthetic, and real client data must never be added), dataset manifests, holdout files or reports, training outputs, checkpoints or model weights.
 - **This repository is public on GitHub.** Commit only what you would be happy to publish. Run `python check_repo_safety.py` before every commit.
-- **Training on the 100K dataset is not approved yet.** On a GPU VM, use `SKIP_DATA=1` for setup and checks; it skips the dataset download.
+- **Training on the 100K dataset is not approved yet.** The reason is the hosting decision (section 14), not secrecy: the data is synthetic. On a GPU VM, use `SKIP_DATA=1` for setup and checks; it skips the dataset download and needs no `.env`.
 - **Do not change** the baseline XGBoost files, and never tune settings on holdout numbers.
 
 [Back to top](#top)
 
 ## 16. Getting started
-```bash
-python -m pytest tests -q        # offline tests on a normal computer (install requirements.txt first)
-python check_repo_safety.py      # before each commit
+The commands are written here in order, so you can follow them from this file alone (the same way the course runs the repository). The first column says where to run each step. Every command below exists in this repository's scripts or command-line options.
+
+```mermaid
+flowchart LR
+    A["1. Clone"] --> B["2. Create .env<br/>only with the dataset"] --> C["3. setup_vm.sh"] --> D["4. Dry run<br/>check.sh --full"] --> E["5. CPU mini-run<br/>30 steps"] --> F["6. Full LoRA"] --> G["7. Full QLoRA"] --> H["8. Evaluate<br/>validation"] --> I["9. Inference<br/>validation sample"] --> J["10. Serve"] --> K["11. Benchmark<br/>existing XGBoost"] --> L["12. Delete the VM"]
+    classDef stop fill:#fff3cd,stroke:#b58900,color:#000
+    class E,F,G,H,I,J,K stop
 ```
+
+Yellow steps (5 to 11) need approval first, because they use the 100K dataset (hosting and governance decision, section 14). Steps 1, 3, 4 and 12 need no dataset.
+
+**What the instructor's recording shows, and what we added.** The recorded class ran: clone, `.env`, setup, check, LoRA, QLoRA, inference, serve, then said the benchmark against the client's XGBoost comes next, then delete the VM. It did not include a dry run or a CPU mini-run. Steps 4 and 5 are **our additions** and use commands that already exist. The recording also ran inference on the holdout. We do not: see the rules below the table.
+
+| # | Where | Step | Command |
+|---|---|---|---|
+| 1 | VM | Copy the repository | `git clone https://github.com/emkays-codelabs/sentrix-llm-finetuning.git && cd sentrix-llm-finetuning` |
+| 2 | VM | **Only when the dataset is approved.** Create the environment file from the template and fill in your own Supabase values (never commit it). With `SKIP_DATA=1` (steps 3 and 4) no `.env` is needed, so skip this step | `cp .env.example .env` |
+| 3 | VM | Build the Python environment and cache the weights | `SKIP_DATA=1 bash hyperstack/setup_vm.sh` |
+| 4 | VM | **Dry run:** check the GPU, libraries, 4-bit loading and the test suite. Nothing is trained | `SKIP_DATA=1 bash hyperstack/check.sh --full` |
+| 5 | your computer (CPU) | **Mini-run:** a tiny LoRA run to confirm that the loss goes down and a run folder is written. It reads `data/sft`, so it needs the dataset. QLoRA cannot run on a CPU. On the GPU VM the same limits work as `bash hyperstack/train.sh --max-steps 30 --max-eval-rows 2000` | `python -m sentinel.train --max-steps 30 --max-eval-rows 2000` |
+| 6 | VM | **Full LoRA.** `train.sh` uses **LoRA by default**, so no method flag is needed. This is the preliminary experiment | `bash hyperstack/train.sh` |
+| 7 | VM | **Full QLoRA** is a **separate** experiment, and QLoRA is used **only when you add `--method qlora`**. It is the intended GPU experiment (section 8). Start it only after step 6 was checked in steps 8 and 9 | `bash hyperstack/train.sh --method qlora` |
+| 8 | VM | **Validation:** score the validation split and check the numbers. Use a run folder name from `output/`. This is the only evaluation split for routine work | `python -m sentinel.evaluate --run output/<run> --split validation` |
+| 9 | VM | **Inference:** score a few validation transactions | `python -m sentinel.infer --run output/<run> sample --split validation --n 5 --fraud-only` |
+| 10 | VM | **Serving:** start the scoring API (needs the `X-API-Key` header). Later | `bash hyperstack/serve.sh` |
+| 11 | VM or your computer | **Benchmark:** send the same requests to SENTRIX-LM and to the **existing** XGBoost baseline and compare PR-AUC and ROC-AUC. The stored XGBoost model is kept as the historical baseline (older protocol) and is **not retrained** for this step. Its numbers are not a fair match for SENTRIX-LM until a matched-protocol XGBoost is trained, which is a separate decision (issue #19). Deploy only if SENTRIX-LM beats XGBoost by 0.03 PR-AUC on that matched comparison | start the baseline service with `bash xgboost_benchmark/run_service.sh`, then see [section 10](#10-comparing-with-xgboost) |
+| 12 | Hyperstack console | **Delete** the VM (or hibernate it). It is billed while it exists | |
+
+**Rules for evaluation and inference**
+- **Routine work uses `validation`, never `holdout`.** `evaluate` and `infer sample` accept only `train` or `validation`, so a `--split holdout` command is refused. Calibration and the REVIEW and BLOCK thresholds also come from validation only.
+- **The final holdout evaluation is a one-time operation that needs explicit approval.** It is run once per run folder, only after the validation steps are finished and the thresholds are frozen, with exactly this command, which is never part of routine work: `python -m sentinel.evaluate --run output/<run> --final --confirm-final-holdout`. It refuses to run without the confirmation flag, without `calibration.json` and `metrics_validation.json` in the run folder, or if `holdout_lock.json` already exists. The holdout is never used to tune anything.
+
+**What a fresh clone does not contain.** The repository is public, so these are kept out of Git on purpose. Steps 3 and 4 need none of them. The full-data steps (5 to 9) need all of the first three, supplied on the VM only after approval:
+
+| Needed for the full-data steps | Why it is not in Git | Where it must be on the VM |
+|---|---|---|
+| `.env` with `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_BUCKET` | secrets | `.env` in the repository root (step 2) |
+| the approved dataset manifest | sizes, fingerprints and row counts of the dataset; the identity check stops the run without it | `supabase_db_kit/data/manifest.json` (`check.sh` and `sentinel.train` look for exactly this path) |
+| the dataset itself (train and validation) | data is never committed; the holdout is never downloaded | `data/sft/`, filled by `setup_vm.sh` when `SKIP_DATA` is not 1 |
+| the exact Qwen revision | not decided yet: `BASE_REVISION` in `sentinel/protocol.py` is empty, so the latest public weights are used until it is pinned | pinned in `sentinel/protocol.py` before the real run |
+
+The GPU memory need at batch 16 and 1,024 tokens has not been measured, so the first real run is also the first test of it.
+
+On your own computer, before any commit:
+```bash
+python -m pytest tests -q        # offline tests (install requirements.txt first)
+python check_repo_safety.py      # must pass before each commit
+```
+
+
 - GPU VM steps (clone, PuTTY, setup, checks, results, deleting the VM): [docs/deployment/UPLOAD_AND_RUN.md](docs/deployment/UPLOAD_AND_RUN.md)
 - Runbook, readiness checklist and troubleshooting: [docs/deployment/HYPERSTACK.md](docs/deployment/HYPERSTACK.md)
 - All documents: [docs/README.md](docs/README.md). The running record of decisions is [docs/PROCESS_LOG.md](docs/PROCESS_LOG.md).
