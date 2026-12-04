@@ -1,4 +1,4 @@
-# SENTINEL dashboard (Streamlit, iOS style)
+# SENTRIX AI dashboard (Streamlit, iOS style)
 
 Tabs: **Overview** (validation KPIs and CRD acceptance targets; the dashboard never shows holdout results) · **LLM** (run info, loss curve, thresholds,
 reason-code F1) · **Benchmark** (LLM vs XGBoost: PR/ROC curves, operating points, uplift, feature importance)

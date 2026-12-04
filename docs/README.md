@@ -2,7 +2,7 @@
 
 # SENTRIX AI documentation
 
-Everything written about SENTRIX AI lives here (the requirement documents call it "Project SENTINEL", its earlier working name). The code overview and the step-by-step GPU walkthrough are in the [root README](../README.md).
+Everything written about **SENTRIX AI** (Intelligent Fraud & Risk Intelligence Platform, by Saffronyx AI) lives here. The fictional client is **Nexora Payments Technologies Pvt. Ltd.**; the `.docx` specifications still say "PayVista" and "Project SENTINEL" (older names, unchanged), and the code folder is still called `sentinel/`. The project overview, diagrams and a glossary are in the [root README](../README.md).
 
 ## Contents
 
@@ -16,7 +16,7 @@ Everything written about SENTRIX AI lives here (the requirement documents call i
 
 ## Start here (reading order)
 
-1. [Root README](../README.md): the three services (LLM on the GPU VM, XGBoost benchmark, dashboard), commands and the Hyperstack walkthrough.
+1. [Root README](../README.md): the project in plain language, with diagrams, the data and training rules, current status and a glossary.
 2. [Client Requirement Document](requirements/Project_SENTINEL_Client_Requirement_Document.docx): the CRD. Requirement IDs such as `FR-ML-03` and `OBJ-04` come from here.
 3. [Requirements summary](requirements/PROJECT_REQUIREMENTS.md): the working summary of targets and the go/no-go rule.
 4. [Architecture](architecture/Project_SENTINEL_Architecture_Document.docx), then the [HLD](architecture/Project_SENTINEL_High-Level_Design_HLD_.docx), [LLD](architecture/Project_SENTINEL_Low-Level_Design_LLD_.docx) and [Capacity Plan](architecture/Project_SENTINEL_Capacity_Planning_Document.docx).

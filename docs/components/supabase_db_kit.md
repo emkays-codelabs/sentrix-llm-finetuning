@@ -1,6 +1,10 @@
-# SENTINEL Database Kit
+<a id="top"></a>
 
-Everything you need to build the SENTINEL fraud-detection database in **your own** Supabase project:
+# SENTRIX AI database kit
+
+> The `supabase_db_kit/` folder itself is **not** in this repository (its data and manifest are kept out on purpose); this page documents it for reference.
+
+Everything you need to build the SENTRIX AI fraud-detection database (SENTINEL is the project's older name) in **your own** Supabase project:
 the data, the SQL schema and one Python script that loads it. You can rebuild the whole database
 from this folder at any time, and every step is safe to re-run.
 
@@ -22,6 +26,17 @@ supabase_db_kit/
     └── DATA_CARD.md, data_dictionary.json, ...                 documentation of every column
 ```
 
+## Contents
+
+1. [What ends up in Supabase](#what-ends-up-in-supabase)
+2. [Step-by-step](#step-by-step)
+3. [Rebuild from scratch at any time](#rebuild-from-scratch-at-any-time)
+4. [All commands](#all-commands)
+5. [Using the data afterwards](#using-the-data-afterwards)
+6. [Troubleshooting](#troubleshooting)
+
+Unfamiliar word? See the [glossary](../../README.md#14-glossary).
+
 ## What ends up in Supabase
 
 | Table | Rows | What it is |
@@ -42,7 +57,7 @@ supabase_db_kit/
 Plus a view **`model_features`** (transactions + features + label in one flat table) and
 43 training files in the private Storage bucket **`sentinel-data`**. All data is synthetic.
 
----
+[Back to top](#top)
 
 ## Step-by-step
 
@@ -114,7 +129,7 @@ After loading, remove that permission:
 python ingest.py lockdown      # needs DATABASE_URL, or paste sql/02_lockdown.sql into the SQL Editor
 ```
 
----
+[Back to top](#top)
 
 ## Rebuild from scratch at any time
 ```bash
@@ -124,6 +139,8 @@ python ingest.py all                     # builds everything again
 `reset` needs `DATABASE_URL` (or paste `sql/99_reset_DANGER.sql` into the SQL Editor yourself);
 `--storage` needs `SUPABASE_SECRET_KEY`. After a lockdown, loading again needs `SUPABASE_SECRET_KEY`
 (or re-run `sql/01_create_tables.sql`, which restores the insert permission).
+
+[Back to top](#top)
 
 ## All commands
 | Command | What it does |
@@ -137,6 +154,8 @@ python ingest.py all                     # builds everything again
 | `python ingest.py lockdown` | make the publishable key read-only |
 | `python ingest.py reset --yes [--storage]` | delete every table (and bucket file) |
 
+[Back to top](#top)
+
 ## Using the data afterwards
 ```python
 from supabase import create_client
@@ -145,6 +164,8 @@ rows = sb.table("model_features").select("*").eq("split", "train").limit(1000).e
 ```
 The API returns at most 1,000 rows per request: page with `.gt("transaction_id", last_id).order("transaction_id")`.
 Column meanings are in `data/data_dictionary.json` and `data/DATA_CARD.md`.
+
+[Back to top](#top)
 
 ## Troubleshooting
 | Message | Fix |
@@ -156,3 +177,5 @@ Column meanings are in `data/data_dictionary.json` and `data/DATA_CARD.md`.
 | `MISMATCH` in verify | Run `python ingest.py load` again; it only adds the missing rows. |
 | `No module named 'supabase'` | Activate the virtual environment and `pip install -r requirements.txt`. |
 | timeouts / `ConnectionError` | Retry; or lower parallelism: `python ingest.py load --workers 2`. |
+
+[Back to top](#top)

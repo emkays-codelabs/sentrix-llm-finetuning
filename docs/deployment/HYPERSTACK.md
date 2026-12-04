@@ -1,10 +1,37 @@
+<a id="top"></a>
+
 # Hyperstack GPU runbook
 
 Follows the course instructor's session. The scripts are in `hyperstack/`. Nothing here is run automatically: each step is run by you, and the VM bills hourly until it is hibernated or deleted.
 
+## Contents
+
+1. [1. VM](#1-vm)
+2. [2. Get the code and credentials onto the VM](#2-get-the-code-and-credentials-onto-the-vm)
+3. [3. Set up and check (on the VM)](#3-set-up-and-check-on-the-vm)
+4. [4. Train](#4-train)
+5. [5. Check and serve](#5-check-and-serve)
+6. [6. After the run](#6-after-the-run)
+7. [GPU-readiness checklist for the first SENTRIX-LM experiment (prepared 2026-12-04; nothing here has been run)](#gpu-readiness-checklist-for-the-first-sentrix-lm-experiment-prepared-2026-12-04-nothing-here-has-been-run)
+8. [Troubleshooting](#troubleshooting)
+
+Unfamiliar word? See the [glossary](../../README.md#14-glossary).
+
+**In plain words:** rent one GPU machine (a VM), connect to it, copy this repository onto it, build the Python environment, check the GPU, and only then train. Stop or delete the VM when a stage ends, because it costs money while it exists. Nothing here has been run yet.
+
+```mermaid
+flowchart LR
+    A["Create VM<br/>port 22 only"] --> B["Connect with PuTTY"] --> C["Clone the repo<br/>deploy key"] --> D["setup_vm.sh<br/>SKIP_DATA=1"] --> E["check.sh --full<br/>GPU and tests"] --> F{"Approved<br/>to go on?"}
+    F -->|"yes"| G["train.sh --method qlora"]
+    F -->|"not yet"| H["Stop or delete the VM"]
+    G --> H
+```
+
 ## 1. VM
 Single NVIDIA GPU (any card with 16 GB or more works; training needs about 2.5 GB), Ubuntu image with NVIDIA drivers, your SSH key, public IP.
 Open inbound TCP 22, and 8000 only when serving. Cheaper cards (for example RTX 4000, about $0.15 per hour) are enough for the 0.5B model; an L40 is faster.
+
+[Back to top](#top)
 
 ## 2. Get the code and credentials onto the VM
 Either clone on the VM (instructor's way) or copy from your machine:
@@ -19,6 +46,8 @@ bash hyperstack/remote.sh push             # copies code + .env to ~/sentinel
 ```
 Never paste keys into chat or commit `.env`. The SSH key attached to the VM stays on your machine (`secrets/` is git-ignored).
 
+[Back to top](#top)
+
 ## 3. Set up and check (on the VM)
 ```bash
 bash hyperstack/setup_vm.sh                # apt packages, venv, CUDA torch, requirements, SFT data from Supabase, Qwen weights
@@ -26,6 +55,8 @@ bash hyperstack/check.sh                   # quick health check: GPU, torch, dat
 bash hyperstack/check.sh --full            # + GPU forward pass with Qwen and the test suite
 ```
 Data lands in `data/sft/{train,validation}/` (the holdout is not downloaded). The 100K dataset is also kept locally in `supabase_db_kit/data/`; the 1M dataset in `sentinel_data/` is a separate experiment.
+
+[Back to top](#top)
 
 ## 4. Train
 ```bash
@@ -39,6 +70,8 @@ Output: `output/<run>/` with `adapter/`, `sentinel_config.json`, `calibration.js
 A healthy run shows the loss falling (for example from about 6 to about 0.1). `train.sh` refuses a second run while one is active (`FORCE=1` replaces it).
 Training never scores the holdout; thresholds come from validation only. Before training, the dataset is checked against the approved manifest (`supabase_db_kit/data/manifest.json`, which must be present on the VM; see `docs/PROCESS_LOG.md` item 18).
 
+[Back to top](#top)
+
 ## 5. Check and serve
 ```bash
 source .venv/bin/activate
@@ -50,9 +83,13 @@ curl http://<VM_IP>:8000/health                    # "device": "cuda:0"
 ```
 Copy results back with `bash hyperstack/remote.sh pull`. Stop serving with `tmux kill-session -t serve`.
 
+[Back to top](#top)
+
 ## 6. After the run
 Benchmark against XGBoost (`docs/components/xgboost_benchmark.md`): same requests to both APIs, compare PR-AUC and ROC-AUC. Deploy only if the LLM beats XGBoost by at least +0.03 absolute PR-AUC.
 **Delete or hibernate the VM when done** (snapshot or stop still charge a little; delete removes everything, and the setup takes 5-10 minutes to repeat).
+
+[Back to top](#top)
 
 ## GPU-readiness checklist for the first SENTRIX-LM experiment (prepared 2026-12-04; nothing here has been run)
 
@@ -92,6 +129,8 @@ Benchmark against XGBoost (`docs/components/xgboost_benchmark.md`): same request
 
 **Cost risk to measure:** each interval check scores all 14,061 validation rows (the cap is 20,000). Over about 904 steps that is about 9 checks, or roughly 126,000 forward-only validation rows against about 14,500 training samples. Decide after measuring whether to keep it or cap `--max-eval-rows` (a cap also changes the calibration set).
 
+[Back to top](#top)
+
 ## Troubleshooting
 | Symptom | Fix |
 |---|---|
@@ -102,3 +141,5 @@ Benchmark against XGBoost (`docs/components/xgboost_benchmark.md`): same request
 | Adapter will not load | Load under the same versions it was saved with (`requirements.txt`) |
 
 Data residency (FR-ML-09): the original requirement is AWS Mumbai. Hyperstack is outside that environment, so no compliance with it is claimed. The data is synthetic; real payment data must not go to a cloud environment until authorization and residency are approved.
+
+[Back to top](#top)

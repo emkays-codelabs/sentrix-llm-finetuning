@@ -1,3 +1,5 @@
+<a id="top"></a>
+
 # Canonical architecture consolidation: phases and decisions
 
 Record of the consolidation of SENTRIX AI into one implementation. Last updated 2026-12-04.
@@ -8,9 +10,30 @@ Status (as first written): **consolidation steps A and B complete and approved; 
 Authoritative specs: CRD `docs/requirements/`, Architecture, HLD, LLD and Capacity Plan in `docs/architecture/`.
 Requirement IDs (FR-ML-xx, OBJ-xx, ADR-xx, LLD steps) are cited from those documents.
 
+## Contents
+
+1. [1. Goal](#1-goal)
+2. [2. Phase plan and status](#2-phase-plan-and-status)
+3. [3. Standing restrictions (all phases unless the owner lifts them)](#3-standing-restrictions-all-phases-unless-the-owner-lifts-them)
+4. [4. Final architecture decisions (approved)](#4-final-architecture-decisions-approved)
+5. [5. Phase A summary: inventory (`Finetuning/`)](#5-phase-a-summary-inventory-finetuning)
+6. [6. Gap list for the canonical `sentinel_ft/` (found in Phase A)](#6-gap-list-for-the-canonical-sentinel_ft-found-in-phase-a)
+7. [7. Phase B design and approved decisions](#7-phase-b-design-and-approved-decisions)
+8. [8. Dependency strategy (approved, runtime unverified)](#8-dependency-strategy-approved-runtime-unverified)
+9. [9. Lifecycle (LLD §5.4)](#9-lifecycle-lld-54)
+10. [10. Test migration (the 52 current tests)](#10-test-migration-the-52-current-tests)
+11. [11. Phase C ordering (each step gated by its tests)](#11-phase-c-ordering-each-step-gated-by-its-tests)
+12. [12. Earlier decisions that still stand](#12-earlier-decisions-that-still-stand)
+13. [13. Open items](#13-open-items)
+14. [Status update (2026-12-04)](#status-update-2026-12-04)
+
+Unfamiliar word? See the [glossary](../../README.md#14-glossary).
+
 ## 1. Goal
 
 One implementation, one configuration system, one dependency strategy, one test suite and one documented training lifecycle, following the five documents, ADR-01 and LLD §5.4. No legacy code, duplicate trainers or unused configuration in the final repository.
+
+[Back to top](#top)
 
 ## 2. Phase plan and status
 
@@ -27,6 +50,8 @@ One implementation, one configuration system, one dependency strategy, one test 
 
 Do not skip phases. Before Phase F the owner receives a list of every proposed deletion with its replacement or reason, and approves it.
 
+[Back to top](#top)
+
 ## 3. Standing restrictions (all phases unless the owner lifts them)
 
 - No Supabase access or database writes.
@@ -38,6 +63,8 @@ Do not skip phases. Before Phase F the owner receives a list of every proposed d
 - No commits, pushes or branch changes.
 - Do not silently upgrade dependencies.
 
+[Back to top](#top)
+
 ## 4. Final architecture decisions (approved)
 
 1. `sentinel_ft/` (repository root) is the single canonical neural-model implementation.
@@ -46,6 +73,8 @@ Do not skip phases. Before Phase F the owner receives a list of every proposed d
 4. LoRA and QLoRA are both supported through the canonical trainer, not a competing package.
 5. `Finetuning/output/datasets/` (863 MB legacy ChatML data) is preserved. It goes on the Phase F deletion inventory for separate approval.
 6. `sentinel_model/` is retained as the model artifact and registry location.
+
+[Back to top](#top)
 
 ## 5. Phase A summary: inventory (`Finetuning/`)
 
@@ -74,6 +103,8 @@ Other Phase A facts:
 - **Verified incompatibility:** `sentinel_ft/model.py:43` passes `dtype=` to `from_pretrained`, which fails on transformers 4.45.0 (`TypeError ... unexpected keyword argument 'dtype'`).
 - **Verified incompatibility:** an adapter saved with peft 0.21.2 does not load under peft 0.13.0 (`LoraConfig.__init__() got an unexpected keyword argument 'alora_invocation_tokens'`). Adapters are only loaded under the lock they were saved with.
 
+[Back to top](#top)
+
 ## 6. Gap list for the canonical `sentinel_ft/` (found in Phase A)
 
 | Requirement | Finding |
@@ -90,6 +121,8 @@ Other Phase A facts:
 | Data location | Default `data/sft` triggers a Supabase download |
 
 LLD steps 6 (CPT), 8 (DPO), 9 (distillation), 10 (quantisation) and 13 (registry) are not implemented anywhere.
+
+[Back to top](#top)
 
 ## 7. Phase B design and approved decisions
 
@@ -133,6 +166,8 @@ Root `configs/` with a base file and `lora.yaml`, `qlora.yaml`, `smoke.yaml` ove
 ### 7.7 Registry
 Local registry first in `sentinel_model/model_registry/`, writing a manifest with the name `sentinel-lm-<major>.<minor>.<patch>-<quant>` (LLD §1). An MLflow backend sits behind the same interface and is **not claimed until implemented and tested**; MLflow stays out of the lock until then. Run directories stay in `output/`; approved artifacts are registered into `sentinel_model/`.
 
+[Back to top](#top)
+
 ## 8. Dependency strategy (approved, runtime unverified)
 
 - `pyproject.toml` with dependency groups (`train`, `baseline`, `ui`, `dev`) plus a regenerated `uv.lock` is the single source of truth. The four `requirements.txt` files become generated exports.
@@ -142,6 +177,8 @@ Local registry first in `sentinel_model/model_registry/`, writing a manifest wit
 - CPU and GPU torch as mutually exclusive extras (CPU index for local development, cu126 for GPU).
 - One multi-stage Dockerfile with `base` (the lock), `train` and `serve` targets, replacing the NGC PyTorch base image (it ships its own torch). Marked unverified until built.
 - Hyperstack bootstrap: `hyperstack/setup_vm.sh:26` uses `python3 -m venv`, which would be Python 3.10 on Ubuntu 22.04. The bootstrap will use `uv python install 3.12` and be image-agnostic (the VM image is not inspected without provisioning one). Verified only at the approved GPU smoke test.
+
+[Back to top](#top)
 
 ## 9. Lifecycle (LLD §5.4)
 
@@ -160,6 +197,8 @@ Local registry first in `sentinel_model/model_registry/`, writing a manifest wit
 
 Stages run as subcommands (`validate-data`, `train`, `calibrate`, `evaluate`, `final-eval`, `register`), each writing a status file in the run directory. This is not a workflow engine.
 
+[Back to top](#top)
+
 ## 10. Test migration (the 52 current tests)
 
 | Bucket | Count | Tests |
@@ -173,6 +212,8 @@ Classified from test names and imports; a few buckets may change when the bodies
 
 New tests required: config precedence and rejection; r=64/alpha=128; LoRA/QLoRA effective-batch parity; hash sampler and weight totals; loss values against a hand calculation and no NaN on a batch without targets; over-length boundary (1,024 passes, 1,025 rejected) with a stub tokenizer; tiny-Qwen adapter save/reload with no network; maturity cutoff vs the flag; refusal of row caps outside `smoke`; holdout gate and one-time lock; metadata completeness; fairness and rupee-weighted metrics; installed packages match the lock; XGBoost and neural model on the same eligible population; Hyperstack scripts reference only existing `sentinel.*` modules.
 
+[Back to top](#top)
+
 ## 11. Phase C ordering (each step gated by its tests)
 
 1. Config loader, `pyproject.toml` groups, regenerated `uv.lock`.
@@ -184,12 +225,16 @@ New tests required: config precedence and rejection; r=64/alpha=128; LoRA/QLoRA 
 
 Phase C acceptance: one canonical data, sampling, tokenisation, config and validation foundation; a classification-head fraud scorer; correct LoRA/QLoRA configuration; rewritten tests covering the old 52 plus the new safeguards; a working CPU smoke test and adapter reload test; no holdout access during training or calibration; no `sentinel_ft` deletion; no claim of GPU success.
 
+[Back to top](#top)
+
 ## 12. Earlier decisions that still stand
 
 - Training data is synthetic; temporal splits are train Jan–Oct 2025, validation Nov–Dec 2025, holdout Jan–Feb 2026. Holdout never reaches training or tuning.
 - Prompt format `fmt-v1` must be identical in training and serving (LLD §5.3).
 - Probability comes from the classification head, never parsed text (FR-ML-03, ADR-01).
 - Local verification already done (CPU): 52 tests pass on both the local stack and the pinned 4.45.0/0.13.0 stack; adapter reload reproduces in-memory scores exactly on 200 rows. This proves reload reproducibility, not fraud-detection quality.
+
+[Back to top](#top)
 
 ## 13. Open items
 
@@ -200,6 +245,7 @@ Phase C acceptance: one canonical data, sampling, tokenisation, config and valid
 - Root `README.md` has a mangled `& uiun_service.ps1` command and Euron references; fix in Phase G.
 - Phase G documentation rewrite: `CLAUDE.md`, `projecttree.md`, `Finetuning/README.md`, `docs/deployment/HYPERSTACK_DEPLOY.md`, `docs/model_training/FINE_TUNING_PROGRESS.md`.
 
+[Back to top](#top)
 
 ## Status update (2026-12-04)
 Lean implementation done in `sentinel_ft/`: strict config, hash sampler, 1,024-token rejection, label cutoff, natural-prevalence validation, gated holdout, XGBoost cutoff, pinned requirements, prepared Hyperstack scripts. Full suite: 126 passed, 1 skipped (pins enforced on the VM only). Docs consolidated under `docs/`. Not done: legacy removal (awaiting approval), GPU/QLoRA run, Docker image, xgboost tests (package not installed locally).
@@ -209,3 +255,5 @@ Lean implementation done in `sentinel_ft/`: strict config, hash sampler, 1,024-t
 **Later 2026-12-04:** `Finetuning/output/datasets/` and `hf_cache/` deleted on explicit approval; component requirement pins aligned; xgboost and ui tests verified in a throwaway 3.12 venv.
 
 **Cleanup (2026-12-04):** the empty `sentinel_model/` placeholder, `tests/_retired/`, `docs/data_governance/` (a 0-byte reason-code file) and the personal `docs/career/` were removed on request. Recreate `sentinel_model/` when a registry is implemented; the reason-code definitions (CRD section 9.3) still need a real document. The pre-cleanup zip backup contains all of them.
+
+[Back to top](#top)
