@@ -1,0 +1,36 @@
+# Credentials and keys: never commit
+.env
+.env.*
+!.env.example
+secrets/
+*.ppk
+*.pem
+id_rsa*
+id_ed25519*
+id_ecdsa*
+
+# Real data, manifests and holdout reports: never commit
+sentinel_data/
+data/
+supabase_db_kit/
+manifest.json
+*.jsonl
+*.jsonl.gz
+*.parquet
+**/metrics_holdout.json
+**/holdout_lock.json
+
+# Training outputs and weights
+output/
+checkpoints/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.bin
+
+# Local environment and caches
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
