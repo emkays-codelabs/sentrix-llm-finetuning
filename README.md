@@ -14,11 +14,13 @@
 7. [Training](#7-training)
 8. [After training](#8-after-training)
 9. [Comparing with XGBoost](#9-comparing-with-xgboost)
-10. [What is in this repository](#10-what-is-in-this-repository)
-11. [Where we are now](#11-where-we-are-now)
-12. [Rules for this repository](#12-rules-for-this-repository)
-13. [Getting started](#13-getting-started)
-14. [Glossary](#14-glossary)
+10. [The XGBoost baseline values explained](#10-the-xgboost-baseline-values-explained)
+11. [What is in this repository](#11-what-is-in-this-repository)
+12. [The shell scripts folder by folder](#12-the-shell-scripts-folder-by-folder)
+13. [Where we are now](#13-where-we-are-now)
+14. [Rules for this repository](#14-rules-for-this-repository)
+15. [Getting started](#15-getting-started)
+16. [Glossary](#16-glossary)
 
 ## 1. Names used here
 | Name | Meaning |
@@ -154,7 +156,89 @@ The comparison has one weakness: that XGBoost model was trained under an **older
 
 [Back to top](#top)
 
-## 10. What is in this repository
+## 10. The XGBoost baseline values explained
+**XGBoost** is a way of building a fraud model from many small decision trees (gradient boosting). The client's baseline is stored in `xgboost_benchmark/artifacts/`. This section explains its values in plain words. They come from `artifacts/meta.json`, `artifacts/metrics_validation.json`, the trainer defaults in `xgboost_benchmark/train.py` and [docs/components/xgboost_benchmark.md](docs/components/xgboost_benchmark.md). Numbers marked *derived* are my arithmetic on those values.
+
+**Read this first:** the stored model was trained under the **older protocol** (all rows, a square-root class weight, no label cutoff). It is kept as the historical baseline and is not retrained. The validation numbers are also a little **optimistic**, because the validation data chose the stopping point, the calibration and both thresholds (the holdout was deliberately not used).
+
+### 10.1 What the model looks at (28 features)
+Every feature is read from the same `fmt-v1` prompt text the language model sees (`features.py`), so both models get the same information. There are 25 numbers and 3 categories (`mcc` merchant type, `channel`, `weekday`).
+
+| Group | Features | In plain words |
+|---|---|---|
+| Amount | `amt`, `amt_ratio`, `amount_24h`, `avg_90d`, `amt_vs_hist_max` | how big this payment is, compared with the customer's usual and recent spending |
+| Speed of activity | `txns_1h`, `txns_30d`, `fails_24h` | how many payments in the last hour and month, and how many failed attempts in the last 24 hours |
+| Time | `hour`, `night`, `weekday` | when it happened |
+| Customer | `age`, `acct_age_days` | who the customer is and how old the account is |
+| Device and place | `new_device`, `new_city`, `geo_mismatch`, `dist_km`, `device_users_7d` | a new device or city, distance to the merchant, how many people used the device |
+| Recent history | `hist_n`, `hist_mean_amt`, `hist_max_amt`, `hist_recency_days`, `hist_n_24h`, `hist_n_cities`, `hist_city_seen`, `hist_same_mcc` | facts taken from the customer's last transactions shown in the prompt |
+| Categories | `mcc`, `channel` | merchant type (10 kinds) and payment channel (UPI, card, wallet, net banking) |
+
+The meanings are read from the feature names and the scenario data in `scenarios.json`.
+
+**What mattered most** (feature importance, share of the model's decisions): `fails_24h` 36.5%, `amt_ratio` 24.2%, `amt_vs_hist_max` 4.8%, `amt` 4.0%, `txns_1h` 3.4%. The top two alone are about 61% (*derived*): failed attempts, and a payment that is large compared with the customer's average. `geo_mismatch` (0.02%) and `hist_city_seen` (0.04%) barely matter.
+
+### 10.2 Model settings (`params` in `meta.json`)
+| Setting | Value | In plain words |
+|---|---|---|
+| `objective` | `binary:logistic` | answer "fraud or not" as a probability |
+| `eval_metric` | `aucpr`, `logloss` | the scores watched while training (PR-AUC and log loss) |
+| `max_depth` | 5 | each tree asks at most 5 questions in a row |
+| `eta` | 0.03 | the learning rate: each new tree changes the answer only a little |
+| `subsample`, `colsample_bytree` | 0.8, 0.8 | each tree sees 80% of the rows and 80% of the features, to avoid memorising |
+| `min_child_weight`, `lambda` | 5, 1.0 | rules that stop trees fitting tiny groups of rows |
+| `scale_pos_weight` | 12.79 | counts each fraud row 12.79 times as much. It is the square root of genuine rows per fraud row, (72,050 minus 438) / 438 = 163.5, so sqrt = 12.79 (*derived*) |
+| `tree_method`, `device` | `hist`, `cpu` | the fast histogram method, run on the processor |
+| `max_cat_to_onehot` | 16 | how categories are encoded |
+| `seed` | 42 | makes the run repeatable |
+| `best_iteration` | 1154 | the model kept 1,154 trees. Training could run up to 3,000 rounds and stops after 200 rounds without improvement |
+
+### 10.3 Training data and the new defaults
+| | Stored baseline (older protocol) | New trainer defaults (never run) |
+|---|---|---|
+| Rows | all 72,050 train rows (438 fraud, 0.61%) | the same 7,224 rows as SENTRIX-LM |
+| Label cutoff | none | `2025-11-01` |
+| Genuine per fraud | all of them | exactly 20 |
+| Class weight (`scale_pos_weight`) | 12.79 | 1.0, with inverse sampling weights doing the job (a second weight would count twice) |
+| Training time | 12.6 seconds on a CPU (XGBoost 3.4.1) | |
+
+### 10.4 Calibration and thresholds
+- **Platt calibration** turns the raw score into a probability: `p = 1 / (1 + e^-(a x score + b))`, with `a = 0.648` and `b = -1.251`.
+- **REVIEW threshold 0.0516:** a transaction with a probability of 5.16% or more goes to a person. It was chosen so at least **85%** of fraud is caught (target recall 0.85).
+- **BLOCK threshold 0.6017:** 60.17% or more is blocked. It was chosen so at least **70%** of blocked transactions are really fraud (target precision 0.70).
+
+### 10.5 Results on the validation split (14,061 rows, 89 fraud)
+| Value | Result | In plain words |
+|---|---|---|
+| Fraud rate (*derived*) | 0.63% | about 1 transaction in 160 is fraud, so a model guessing at random would score a PR-AUC of only about 0.006 |
+| **PR-AUC** | **0.280** | how well fraud is ranked above genuine when fraud is rare; this is the number the go/no-go uses |
+| ROC-AUC | 0.988 | looks excellent, but it is easy to score high when fraud is rare, which is why PR-AUC matters more |
+| ECE | 0.0020 | predicted probabilities are off by only 0.2 percentage points on average (flattering, because validation also set the calibration) |
+| At REVIEW | 349 flagged; precision 21.8%; recall 85.4%; false-positive rate 1.95% | about 76 of the 89 frauds are caught (*derived*), at the cost of sending about 273 genuine transactions to a person |
+| At BLOCK | 7 flagged; precision 71.4%; recall 5.6%; false-positive rate 0.014% | 5 of 7 blocks were fraud (*derived*), but only 5 of 89 frauds are blocked outright |
+
+### 10.6 How these values compare with the targets
+| Target (requirements) | Baseline on validation | Reading |
+|---|---|---|
+| Recall at least 85% | 85.4% at REVIEW | just met |
+| Precision at BLOCK at least 70% | 71.4% | met, but on only 7 transactions |
+| PR-AUC at least 0.80 | 0.280 | **far below** the system target |
+| Go/no-go: SENTRIX-LM must beat XGBoost by +0.03 PR-AUC | the bar would be about **0.31** (0.280 + 0.03, *derived*) | only if both are compared on this same split and protocol, which is not decided yet |
+
+**Be careful with small numbers.** With only 89 fraud rows, PR-AUC moves a lot from a few lucky or unlucky cases, so a difference of 0.03 can be noise. A fair comparison needs the matched XGBoost retrain (issue #19) and, ideally, confidence intervals.
+
+### 10.7 The XGBoost service
+| Value | Meaning |
+|---|---|
+| Port 8001 | where the API listens |
+| `/health`, `/stats`, `/score`, `/samples`, `/scenarios` | status, validation metrics, scoring (the same six-field answer as the LLM), labelled sample rows, and test cases |
+| `X-API-Key` header | needed on every call except `/health` when `XGB_API_KEY` is set. Always set it before exposing the service |
+| `/samples` | train and validation only; asking for the holdout returns 403 |
+| `scenarios.json` | 7 hand-made test transactions, each with the decision we expect (ALLOW, REVIEW or BLOCK) |
+
+[Back to top](#top)
+
+## 11. What is in this repository
 | Folder or file | What it is |
 |---|---|
 | `sentinel/` | the fine-tuning code: data, rules, model, training, evaluation, scoring |
@@ -170,7 +254,44 @@ The comparison has one weakness: that XGBoost model was trained under an **older
 
 [Back to top](#top)
 
-## 11. Where we are now
+## 12. The shell scripts folder by folder
+A **shell script** (`.sh`) is a short text file of commands that Bash runs for you, so a long job becomes one command. There are 9 in this repository. Each one first moves to the repository root, so you can start it from any folder. The scripts in `hyperstack/` run **on the GPU VM**, except `remote.sh`, which runs on your own computer.
+
+The order for the GPU VM:
+```mermaid
+flowchart LR
+    A["setup_vm.sh<br/>build the environment"] --> B["check.sh --full<br/>GPU, libraries, tests"]
+    B --> C["train.sh --method qlora<br/>real run, not approved"]
+    C --> D["serve.sh<br/>API on port 8000, later"]
+    B -.-> S["smoke_qlora.sh<br/>optional, not requested"]
+    C -.-> H["_tmux_run.sh<br/>helper, never run by hand"]
+    D -.-> H
+```
+
+### hyperstack/ (GPU VM scripts)
+| Script | Runs on | What it does | Command | Status now |
+|---|---|---|---|---|
+| `setup_vm.sh` | the VM | Checks the GPU and at least 15 GB of free disk. Installs system packages (Python venv, pip, tmux, curl). Creates the `.venv` environment, installs PyTorch for CUDA (2.8.0, falling back to 2.7.1 for older drivers) and `requirements.txt`. Caches the Qwen2.5-0.5B and tiny test-model weights. Downloads the real data only when `SKIP_DATA` is not 1. Safe to run again | `SKIP_DATA=1 bash hyperstack/setup_vm.sh` | **First step.** Always use `SKIP_DATA=1` until real data is approved |
+| `check.sh` | the VM | A one-screen health check: GPU, disk, tmux, PyTorch with CUDA, library versions, cached Qwen weights, a running training job, the latest finished run's validation scores and whether the API is up. `--full` also loads Qwen on the GPU, runs a 4-bit (bitsandbytes) test and runs the whole test suite | `SKIP_DATA=1 bash hyperstack/check.sh --full` | **Second step.** The first real GPU check |
+| `smoke_qlora.sh` | the VM | The synthetic QLoRA smoke test in 6 steps: record the software versions in `output/smoke_env.txt`, run the test suite (the QLoRA test must really run), generate synthetic data, train 30 steps with validation every 10, evaluate and sample, then verify the results. Prints SMOKE PASSED or SMOKE FAILED | `bash hyperstack/smoke_qlora.sh` | Prepared. **The owner chose not to run it** |
+| `train.sh` | the VM | Starts the real training in a background tmux session called `train`, so it survives a dropped connection. Refuses to start while another run is going unless `FORCE=1`. Writes `output/last_train.log` and checks after 8 seconds that it really started | `bash hyperstack/train.sh --method qlora` (nothing else: the rest are the frozen defaults) | **Not approved** (needs real data, residency, Qwen version and pins) |
+| `_tmux_run.sh` | the VM | An internal helper that `train.sh` and `serve.sh` call inside tmux. In `train` mode it runs `sentinel.train`, logs the output and prints the exit code. In `serve` mode it keeps the scoring server running and restarts it after 5 seconds if it crashes | never run by hand | Internal |
+| `serve.sh` | the VM | Starts the scoring API on port 8000 in a tmux session called `serve`, using the newest finished run. Creates a `SENTINEL_API_KEY` in `.env` if there is none, waits until `/health` answers, then prints the test-page address and the key | `bash hyperstack/serve.sh` | **Not used now.** It opens port 8000 and writes a `.env` |
+| `remote.sh` | **your computer** | Drives the VM over SSH. Commands: `push`, `setup`, `smoke`, `train`, `logs`, `status`, `pull`, `test`, `ssh`, `all`. Needs `HS_HOST`, `HS_USER` and `HS_KEY`. `push` copies the code but never `.env`, keys or data (unless you set `PUSH_ENV=1`) | `bash hyperstack/remote.sh status` | Optional. Not needed with the Git-clone workflow. Do not use `PUSH_ENV=1` |
+
+### ui/ (benchmark dashboard)
+| Script | Runs on | What it does | Command | Status now |
+|---|---|---|---|---|
+| `run_service.sh` | your computer, with Docker | Builds and starts the Streamlit dashboard in a Docker container called `sentinel-ui` on port 8501, restarting it automatically. Saves the addresses and keys of the two scoring services in `ui/.env` (kept out of Git). `--rebuild` rebuilds the image, `--stop` stops it | `bash ui/run_service.sh` | Later, for the benchmark step. Not needed for training |
+
+### xgboost_benchmark/ (the baseline)
+| Script | Runs on | What it does | Command | Status now |
+|---|---|---|---|---|
+| `run_service.sh` | your computer, with Docker | Builds and starts the XGBoost API in a Docker container called `sentinel-xgb` on port 8001, restarting it automatically. Creates a random `XGB_API_KEY` in `xgboost_benchmark/.env` if there is none, and mounts the local `data/sft` folder. `--rebuild` rebuilds the image, `--stop` stops it | `bash xgboost_benchmark/run_service.sh` | Later, for the benchmark step. Needs the real data folder for scoring |
+
+[Back to top](#top)
+
+## 13. Where we are now
 ```mermaid
 flowchart LR
     A["Holdout protection"]:::done --> B["Training consistency fixes"]:::done --> C["GPU scripts and tests"]:::done --> D["Repository on GitHub"]:::done --> E["GPU check and QLoRA run"]:::todo --> F["Benchmark against XGBoost"]:::todo --> G["Deploy"]:::todo
@@ -184,7 +305,7 @@ flowchart LR
 
 [Back to top](#top)
 
-## 12. Rules for this repository
+## 14. Rules for this repository
 - **Never commit** passwords or keys (`.env`, `.ppk`, `.pem`), real transaction data, dataset manifests, holdout files or reports, training outputs, checkpoints or model weights.
 - **This repository is public on GitHub.** Commit only what you would be happy to publish. Run `python check_repo_safety.py` before every commit.
 - **Real-data training is not approved.** On a GPU VM, use `SKIP_DATA=1` for setup and checks.
@@ -192,7 +313,7 @@ flowchart LR
 
 [Back to top](#top)
 
-## 13. Getting started
+## 15. Getting started
 ```bash
 python -m pytest tests -q        # offline tests on a normal computer (install requirements.txt first)
 python check_repo_safety.py      # before each commit
@@ -205,23 +326,32 @@ The VM costs money while it exists: stop or delete it when a stage ends, and bef
 
 [Back to top](#top)
 
-## 14. Glossary
+## 16. Glossary
 | Term | Plain meaning |
 |---|---|
 | **ALLOW / REVIEW / BLOCK** | the three decisions: let it through, send to a person, stop it |
 | **Adapter** | the small set of trained add-on weights saved after fine-tuning |
+| **API key** | a secret password a program sends with each request to prove it may use the service |
+| **Base rate** | how common the thing is overall; here fraud is about 0.6 percent of transactions |
 | **Baseline** | the existing model we compare against (XGBoost) |
 | **Batch size** | how many transactions are used in one training step |
 | **Calibration (Platt)** | a correction so a score of 0.30 means roughly 30 percent real fraud |
 | **Classification head** | the small output layer on top of the language model that produces the scores |
 | **Client (Nexora)** | the fictional payments company the project is built for. The specs call it PayVista |
+| **CUDA** | NVIDIA's software layer that lets PyTorch use the GPU |
+| **Docker** | a tool that packs a program and everything it needs into a container so it runs the same anywhere |
+| **ECE** | expected calibration error: the average gap between the probability a model states and how often it is right; smaller is better |
 | **Epoch** | one full pass over the training rows |
 | **Early stopping** | ending training when validation stops improving |
+| **Feature** | one input fact the model uses, such as the amount or the hour |
+| **Feature importance** | how much each feature contributed to the model's decisions |
 | **fmt-v1** | the fixed text format of a transaction prompt |
 | **Fine-tuning** | teaching an existing model a new job with extra training |
 | **Fraud / genuine** | a transaction that was fraud, or one that was legitimate |
 | **GPU / VRAM** | the graphics card used for training, and its memory |
 | **Go / no-go** | the rule that SENTRIX-LM is used only if it beats XGBoost by +0.03 PR-AUC |
+| **Gradient boosting** | building a strong model from many small decision trees, each one fixing the mistakes of the ones before |
+| **Health check** | a quick request (`/health`) that tells you whether a service is up |
 | **Holdout** | the locked final test data (Jan to Feb 2026), opened once at the very end |
 | **Hyperstack** | the cloud provider that rents the GPU virtual machine (VM) |
 | **Inverse weighting** | giving sampled-down genuine rows a larger weight so the real mix is kept |
@@ -231,6 +361,7 @@ The VM costs money while it exists: stop or delete it when a stage ends, and bef
 | **LoRA** | training small add-on weights instead of the whole model |
 | **Loss** | the number the model tries to make smaller while learning |
 | **NF4 / 4-bit / quantization** | storing the big model in a compressed 4-bit form to save memory |
+| **ngrok** | a tool that gives a service on your computer a temporary public web address |
 | **PR-AUC** | one number (0 to 1) for how well a model ranks fraud above genuine when fraud is rare; higher is better |
 | **Precision** | of the transactions we flag, how many are really fraud |
 | **Recall** | of all real fraud, how much we catch |
@@ -241,11 +372,15 @@ The VM costs money while it exists: stop or delete it when a stage ends, and bef
 | **ROC-AUC** | another ranking score, less useful when fraud is very rare |
 | **SENTINEL** | the older name of the project, still in some code names |
 | **SENTRIX AI / SENTRIX-LM** | the project, and the model inside it |
+| **Shell script (.sh)** | a text file of commands that Bash runs, so a long job is one command |
 | **Smoke test** | a short trial run to check the machinery works, not the quality |
 | **Source of truth** | the one place whose content wins when copies disagree |
 | **SHA / pin** | a fixed model version, and fixing a software version so results can be repeated |
+| **SSH** | a secure way to log in to and run commands on another computer, such as the GPU VM |
 | **Threshold** | the cut-off score that decides ALLOW, REVIEW or BLOCK |
+| **tmux** | a tool that keeps a job running on the VM after you disconnect |
 | **Validation** | data used during training to check progress and set thresholds |
+| **venv (.venv)** | a private folder holding one project's Python packages so they do not clash with others |
 | **XGBoost** | the client's existing fraud model, built from decision trees |
 
 [Back to top](#top)

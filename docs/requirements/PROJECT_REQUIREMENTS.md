@@ -22,7 +22,7 @@ The authoritative specifications remain the `.docx` files in this folder and in 
 9. [9. Phases](#9-phases)
 10. [10. GPU readiness checklist (before connecting Hyperstack)](#10-gpu-readiness-checklist-before-connecting-hyperstack)
 
-Unfamiliar word? See the [glossary](../../README.md#14-glossary).
+Unfamiliar word? See the [glossary](../../README.md#16-glossary).
 
 ## 1. Identity
 

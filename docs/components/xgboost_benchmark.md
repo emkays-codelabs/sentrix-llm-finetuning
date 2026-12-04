@@ -24,7 +24,7 @@ scenarios.json  curated test transactions served to the dashboard
 3. [Run (Docker, manual)](#run-docker-manual)
 4. [Expose with ngrok](#expose-with-ngrok)
 
-Unfamiliar word? See the [glossary](../../README.md#14-glossary).
+Unfamiliar word? See the [glossary](../../README.md#16-glossary).
 
 ## Run (Python)
 ```bash
