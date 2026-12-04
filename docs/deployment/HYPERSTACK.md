@@ -15,7 +15,7 @@ Follows the course instructor's session. The scripts are in `hyperstack/`. Nothi
 7. [GPU-readiness checklist for the first SENTRIX-LM experiment (prepared 2026-12-04; nothing here has been run)](#gpu-readiness-checklist-for-the-first-sentrix-lm-experiment-prepared-2026-12-04-nothing-here-has-been-run)
 8. [Troubleshooting](#troubleshooting)
 
-Unfamiliar word? See the [glossary](../../README.md#16-glossary).
+Unfamiliar word? See the [glossary](../../README.md#17-glossary).
 
 **In plain words:** rent one GPU machine (a VM), connect to it, copy this repository onto it, build the Python environment, check the GPU, and only then train. Stop or delete the VM when a stage ends, because it costs money while it exists. Nothing here has been run yet.
 

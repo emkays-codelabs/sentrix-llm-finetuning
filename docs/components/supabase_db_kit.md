@@ -35,7 +35,7 @@ supabase_db_kit/
 5. [Using the data afterwards](#using-the-data-afterwards)
 6. [Troubleshooting](#troubleshooting)
 
-Unfamiliar word? See the [glossary](../../README.md#16-glossary).
+Unfamiliar word? See the [glossary](../../README.md#17-glossary).
 
 ## What ends up in Supabase
 

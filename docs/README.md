@@ -2,7 +2,7 @@
 
 # SENTRIX AI documentation
 
-Everything written about **SENTRIX AI** (Intelligent Fraud & Risk Intelligence Platform, by Saffronyx AI) lives here. The fictional client is **Nexora Payments Technologies Pvt. Ltd.**; the `.docx` specifications still say "PayVista" and "Project SENTINEL" (older names, unchanged), and the code folder is still called `sentinel/`. The project overview, diagrams and a glossary are in the [root README](../README.md).
+Everything written about **SENTRIX AI** (Intelligent Fraud & Risk Intelligence Platform, by Saffronyx AI) lives here. The client is **Nexora Payments Technologies Pvt. Ltd.**, and the code folder is called `sentinel/` (an older working name of the project). The project overview, diagrams and a glossary are in the [root README](../README.md). All data is synthetic, generated for demonstration so that no confidential client information is used. In these documents "real data" means the approved 100K demo dataset, as opposed to the tiny generated data of the smoke test; it never means client data.
 
 ## Contents
 

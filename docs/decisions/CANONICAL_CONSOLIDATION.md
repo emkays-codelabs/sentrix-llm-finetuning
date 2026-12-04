@@ -27,7 +27,7 @@ Requirement IDs (FR-ML-xx, OBJ-xx, ADR-xx, LLD steps) are cited from those docum
 13. [13. Open items](#13-open-items)
 14. [Status update (2026-12-04)](#status-update-2026-12-04)
 
-Unfamiliar word? See the [glossary](../../README.md#16-glossary).
+Unfamiliar word? See the [glossary](../../README.md#17-glossary).
 
 ## 1. Goal
 

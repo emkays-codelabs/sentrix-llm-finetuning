@@ -18,7 +18,7 @@ Written 2026-12-04 from the current code (`sentinel/`), not from earlier notes. 
 10. [10. Verified and not verified](#10-verified-and-not-verified)
 11. [11. Pending approvals](#11-pending-approvals)
 
-Unfamiliar word? See the [glossary](../../README.md#16-glossary).
+Unfamiliar word? See the [glossary](../../README.md#17-glossary).
 
 **In plain words:** we check the data is the approved set, keep only rows whose fraud label is known, pick 20 genuine rows for every fraud row (and weight them), train a small add-on (QLoRA) on Qwen2.5-0.5B, check progress on validation every 100 steps, keep the best weights, then set the ALLOW / REVIEW / BLOCK thresholds. The holdout is never touched.
 

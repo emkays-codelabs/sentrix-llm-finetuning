@@ -5,7 +5,7 @@
 Working summary of the requirements for the first experiment, recorded 2026-12-04 from the project owner's brief.
 The authoritative specifications remain the `.docx` files in this folder and in `docs/architecture/`. Where this page and a `.docx` disagree, raise it; do not silently pick one.
 
-> **Client name.** The project owner has confirmed the fictional client is **Nexora Payments Technologies Pvt. Ltd.** This is the source of truth. The `.docx` specifications in this folder and in `docs/architecture/` still say *PayVista*; they are unchanged and should be updated separately.
+> **Client name.** The client is **Nexora Payments Technologies Pvt. Ltd.** This is the source of truth for the client's name.
 
 **Status labels:** Implemented, Tested, Not yet tested, Planned. A requirement listed here is not a claim that it is already built.
 
@@ -22,7 +22,7 @@ The authoritative specifications remain the `.docx` files in this folder and in 
 9. [9. Phases](#9-phases)
 10. [10. GPU readiness checklist (before connecting Hyperstack)](#10-gpu-readiness-checklist-before-connecting-hyperstack)
 
-Unfamiliar word? See the [glossary](../../README.md#16-glossary).
+Unfamiliar word? See the [glossary](../../README.md#17-glossary).
 
 ## 1. Identity
 

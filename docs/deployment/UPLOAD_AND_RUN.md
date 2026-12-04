@@ -16,7 +16,7 @@ This guide is the step-by-step part. The runbook with the readiness checklist, p
 6. [6. Collect results (PowerShell on your machine, PuTTY tools)](#6-collect-results-powershell-on-your-machine-putty-tools)
 7. [7. Failure handling and deleting the VM](#7-failure-handling-and-deleting-the-vm)
 
-Unfamiliar word? See the [glossary](../../README.md#16-glossary).
+Unfamiliar word? See the [glossary](../../README.md#17-glossary).
 
 ## 1. Before you push this repository (on your machine)
 ```bash
